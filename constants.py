@@ -1,7 +1,8 @@
 """
-Constants for Smartphone Addiction Analysis Dashboard.
+constants.py
 
-Holds all reusable constant values: colors, styles, feature names, bins, etc.
+- Constants for Smartphone Addiction Analysis Dashboard.
+- Holds all reusable constant values: colors, styles, feature names, bins, etc.
 """
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -104,6 +105,14 @@ html, body, [class*="css"] {
 """
 
 # ══════════════════════════════════════════════════════════════════════════════
+# DATASET
+# ══════════════════════════════════════════════════════════════════════════════
+
+DATASET_NAME = "Smartphone_Usage_And_Addiction_Analysis_7500_Rows.csv"
+KAGGLE_DATASET_ID = "jimarahman/smartphone-usage-and-addiction-analysis-dataset"
+DATASET_ROWS = 7500
+
+# ══════════════════════════════════════════════════════════════════════════════
 # MODEL FEATURES
 # ══════════════════════════════════════════════════════════════════════════════
 
@@ -125,18 +134,10 @@ AGE_BINS = [18, 22, 27, 31, 35]
 AGE_LABELS = ["18-22", "22-27", "27-31", "31-35"]
 
 # ══════════════════════════════════════════════════════════════════════════════
-# DATASET
-# ══════════════════════════════════════════════════════════════════════════════
-
-DATASET_NAME = "Smartphone_Usage_And_Addiction_Analysis_7500_Rows.csv"
-KAGGLE_DATASET_ID = "jimarahman/smartphone-usage-and-addiction-analysis-dataset"
-DATASET_ROWS = 7500
-
-# ══════════════════════════════════════════════════════════════════════════════
 # SIDEBAR CONTENT
 # ══════════════════════════════════════════════════════════════════════════════
 
-SIDEBAR_FOOTER = """<small style='color:#555'>Dataset · 7 500 rows<br>Best Model · Gradient Boosting<br>Sampling · Borderline-SMOTE</small>"""
+SIDEBAR_FOOTER = """<span style='color:#555'>Dataset · 7,500 rows<br>Best Model · Gradient Boosting<span><br>Sampling · Borderline-SMOTE</span>"""
 
 # ══════════════════════════════════════════════════════════════════════════════
 # NAVIGATION PAGES

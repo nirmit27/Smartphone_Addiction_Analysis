@@ -1,17 +1,21 @@
 """
-Utility functions for Smartphone Addiction Analysis Dashboard.
+utils.py
 
-Includes data loading, model training, and reusable analysis functions.
+- Utility functions for Smartphone Addiction Analysis Dashboard.
+- Includes data loading, model training, and reusable analysis functions.
 """
 
 import os
 import logging
-import streamlit as st
-import numpy as np
-import pandas as pd
 from pathlib import Path
 from typing import Tuple, Dict, Any
 
+import numpy as np
+import pandas as pd
+from imblearn.over_sampling import BorderlineSMOTE, SMOTE
+
+from sklearn.linear_model import LogisticRegression
+from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import (
     accuracy_score,
@@ -19,28 +23,29 @@ from sklearn.metrics import (
     confusion_matrix,
     roc_auc_score,
 )
-from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
-from imblearn.over_sampling import BorderlineSMOTE, SMOTE
-import statsmodels.api as sm
+import streamlit as st
 
-# NOTE: Fixing issues #1
-from numpy.linalg import matrix_rank
-from numpy.linalg import LinAlgError
+# NOTE: Fixing issues - Logistic Regression model training
+# import statsmodels.api as sm
+# from numpy.linalg import matrix_rank
+# from numpy.linalg import LinAlgError
 
 from scipy.stats import f_oneway, levene
 
 from constants import (
-    MODEL_FEATURES,
     AGE_BINS,
     AGE_LABELS,
     DATASET_NAME,
-    KAGGLE_DATASET_ID,
     GB_HYPERPARAMS,
     RF_HYPERPARAMS,
-    SMOTE_HYPERPARAMS,
-    BORDERLINE_SMOTE_HYPERPARAMS,
+    MODEL_FEATURES,
     LOGIT_THRESHOLD,
+    SMOTE_HYPERPARAMS,
+    KAGGLE_DATASET_ID,
+    BORDERLINE_SMOTE_HYPERPARAMS,
 )
+
+from config import get_dataset_path
 
 logger = logging.getLogger("addiction_analyzer")
 
@@ -52,147 +57,227 @@ logger = logging.getLogger("addiction_analyzer")
 
 @st.cache_data(show_spinner="Loading dataset…")
 def load_data() -> Tuple[pd.DataFrame, Dict[str, float]]:
-    """Load dataset from local data directory. Download from Kaggle if missing.
+    """
+    Load dataset directly from Kaggle via kagglehub.
 
     Returns:
-        tuple: (df, nan_distances) where:
-            - df: Preprocessed DataFrame with 7500 rows
-            - nan_distances: Dict mapping addiction levels to Euclidean distances
+        tuple: (df, nan_distances)
     """
-    logger.info("Loading dataset...")
+    logger.info("Loading dataset from Kaggle...")
 
-    # Create local data directory (cross-platform)
-    data_dir = Path("data")
-    data_dir.mkdir(exist_ok=True)
+    try:
+        dataset_path = get_dataset_path()
 
-    # Expected local file path
-    csv_file = data_dir / DATASET_NAME
+        csv_files = list(dataset_path.glob("*.csv"))
 
-    if csv_file.exists():
-        logger.info(f"Loading from local cache: {csv_file}")
+        if not csv_files:
+            raise FileNotFoundError(f"No CSV files found in {dataset_path}")
+
+        csv_file = csv_files[0]
+
+        logger.info(f"Dataset loaded from: {csv_file}")
+
         df = pd.read_csv(csv_file)
-    else:
-        logger.info("Dataset not found locally. Downloading from Kaggle...")
-        try:
-            import kagglehub
-            import shutil
 
-            # Set Kaggle cache to local data directory
-            os.environ["KAGGLEHUB_HOME"] = str(data_dir)
-            p = kagglehub.dataset_download(KAGGLE_DATASET_ID)
-            csv_files = list(Path(p).glob("*.csv"))
-            if not csv_files:
-                raise FileNotFoundError(f"No CSV files found in {p}")
+    except Exception as e:
+        logger.exception("Failed to load dataset")
 
-            source_csv = csv_files[0]
-            logger.info(f"Downloaded dataset: {source_csv.name}")
+        st.error(f"""
+❌ Failed to load dataset from Kaggle.
 
-            # Copy to local data directory for future reuse
-            shutil.copy(source_csv, csv_file)
-            logger.info(f"Cached to: {csv_file}")
-            df = pd.read_csv(csv_file)
-        except Exception as e:
-            error_msg = str(e)
-            logger.error(f"Failed to load dataset: {error_msg}")
-            st.error(f"""❌ Failed to load dataset from Kaggle.
-
-**Error:** {error_msg}
-
-**To fix this:**
-1. Ensure Kaggle API credentials are configured:
-   - Create `~/.kaggle/kaggle.json` with your API key
-   - Run: `kaggle config set -n path_leaf_max_depth -v 10`
-
-2. Or manually download the dataset:
-   - Visit: https://www.kaggle.com/datasets/mrinal1704/smartphone-addiction-classification-dataset
-   - Extract to the `data/` folder in this project
-
-3. Check the README for more setup instructions.
+Error:
+{e}
 """)
-            st.stop()
+
+        st.stop()
 
     cols = df.columns.tolist()
+
     df.drop(columns=cols[:2], inplace=True)
-    cols = cols[2:]
+
     logger.info(f"Dataset loaded: {df.shape[0]} rows, {df.shape[1]} columns")
 
     # Fix NaN addiction_level → Mild using Euclidean distance
-    grouped = df.groupby("addiction_level", dropna=False).mean(numeric_only=True)
+    grouped = df.groupby(
+        "addiction_level",
+        dropna=False,
+    ).mean(numeric_only=True)
+
     nan_prof = grouped.loc[np.nan]
+
     dists = {
         lvl: ((grouped.loc[lvl] - nan_prof) ** 2).sum()
         for lvl in ["Mild", "Moderate", "Severe"]
     }
+
     nan_count = df["addiction_level"].isna().sum()
+
     df["addiction_level"] = df["addiction_level"].fillna("Mild")
+
     logger.info(f"Imputed {nan_count} NaN values in 'addiction_level' to 'Mild'")
 
     # Feature engineering
     df["sum_components"] = (
         df["social_media_hours"] + df["gaming_hours"] + df["work_study_hours"]
     )
+
     df["age_group"] = pd.cut(
-        df["age"], bins=AGE_BINS, labels=AGE_LABELS, include_lowest=True
+        df["age"],
+        bins=AGE_BINS,
+        labels=AGE_LABELS,
+        include_lowest=True,
     )
+
     logger.info("Feature engineering completed")
     logger.info(f"Data loading complete. Processed {len(df)} records")
+
     return df, dists  # type: ignore
+
+
+# NOTE: For LOCAL deployment
+# @st.cache_data(show_spinner="Loading dataset…")
+# def load_data() -> Tuple[pd.DataFrame, Dict[str, float]]:
+#     """Load dataset from local data directory. Download from Kaggle if missing.
+
+#     Returns:
+#         tuple: (df, nan_distances) where:
+#             - df: Preprocessed DataFrame with 7500 rows
+#             - nan_distances: Dict mapping addiction levels to Euclidean distances
+#     """
+#     logger.info("Loading dataset...")
+
+#     # Create local data directory (cross-platform)
+#     data_dir = Path("data")
+#     data_dir.mkdir(exist_ok=True)
+
+#     # Expected local file path
+#     csv_file = data_dir / DATASET_NAME
+
+#     if csv_file.exists():
+#         logger.info(f"Loading from local cache: {csv_file}")
+#         df = pd.read_csv(csv_file)
+#     else:
+#         logger.info("Dataset not found locally. Downloading from Kaggle...")
+#         try:
+#             import kagglehub
+#             import shutil
+
+#             # Set Kaggle cache to local data directory
+#             os.environ["KAGGLEHUB_HOME"] = str(data_dir)
+#             p = kagglehub.dataset_download(KAGGLE_DATASET_ID)
+#             csv_files = list(Path(p).glob("*.csv"))
+#             if not csv_files:
+#                 raise FileNotFoundError(f"No CSV files found in {p}")
+
+#             source_csv = csv_files[0]
+#             logger.info(f"Downloaded dataset: {source_csv.name}")
+
+#             # Copy to local data directory for future reuse
+#             shutil.copy(source_csv, csv_file)
+#             logger.info(f"Cached to: {csv_file}")
+#             df = pd.read_csv(csv_file)
+#         except Exception as e:
+#             error_msg = str(e)
+#             logger.error(f"Failed to load dataset: {error_msg}")
+#             st.error(f"""❌ Failed to load dataset from Kaggle.
+
+# **Error:** {error_msg}
+
+# **To fix this:**
+# 1. Ensure Kaggle API credentials are configured:
+#    - Create `~/.kaggle/kaggle.json` with your API key
+#    - Run: `kaggle config set -n path_leaf_max_depth -v 10`
+
+# 2. Or manually download the dataset:
+#    - Visit: https://www.kaggle.com/datasets/mrinal1704/smartphone-addiction-classification-dataset
+#    - Extract to the `data/` folder in this project
+
+# 3. Check the README for more setup instructions.
+# """)
+#             st.stop()
+
+#     cols = df.columns.tolist()
+#     df.drop(columns=cols[:2], inplace=True)
+#     cols = cols[2:]
+#     logger.info(f"Dataset loaded: {df.shape[0]} rows, {df.shape[1]} columns")
+
+#     # Fix NaN addiction_level → Mild using Euclidean distance
+#     grouped = df.groupby("addiction_level", dropna=False).mean(numeric_only=True)
+#     nan_prof = grouped.loc[np.nan]
+#     dists = {
+#         lvl: ((grouped.loc[lvl] - nan_prof) ** 2).sum()
+#         for lvl in ["Mild", "Moderate", "Severe"]
+#     }
+#     nan_count = df["addiction_level"].isna().sum()
+#     df["addiction_level"] = df["addiction_level"].fillna("Mild")
+#     logger.info(f"Imputed {nan_count} NaN values in 'addiction_level' to 'Mild'")
+
+#     # Feature engineering
+#     df["sum_components"] = (
+#         df["social_media_hours"] + df["gaming_hours"] + df["work_study_hours"]
+#     )
+#     df["age_group"] = pd.cut(
+#         df["age"], bins=AGE_BINS, labels=AGE_LABELS, include_lowest=True
+#     )
+#     logger.info("Feature engineering completed")
+#     logger.info(f"Data loading complete. Processed {len(df)} records")
+#     return df, dists  # type: ignore
 
 
 # ══════════════════════════════════════════════════════════════════════════════
 # MODEL TRAINING
 # ══════════════════════════════════════════════════════════════════════════════
 
+# NOTE: Fixing issues - Logistic Regression model training
+# def diagnose_logit_matrix(X):
+#     """
+#     Diagnose common causes of singular matrix errors.
+#     """
+#     rank = matrix_rank(X.values)
+#     cols = len(X.columns)
 
-def diagnose_logit_matrix(X):
-    """
-    Diagnose common causes of singular matrix errors.
-    """
-    rank = matrix_rank(X.values)
-    cols = len(X.columns)
+#     logger.info("=" * 60)
+#     logger.info("LOGISTIC REGRESSION DIAGNOSTICS")
+#     logger.info("=" * 60)
 
-    logger.info("=" * 60)
-    logger.info("LOGISTIC REGRESSION DIAGNOSTICS")
-    logger.info("=" * 60)
+#     logger.info(f"Shape: {X.shape}")
+#     logger.info(f"Rank : {rank}")
+#     logger.info(f"Cols : {cols}")
 
-    logger.info(f"Shape: {X.shape}")
-    logger.info(f"Rank : {rank}")
-    logger.info(f"Cols : {cols}")
+#     if rank < cols:
+#         logger.warning(f"Rank deficient matrix detected " f"(rank={rank}, cols={cols})")
 
-    if rank < cols:
-        logger.warning(f"Rank deficient matrix detected " f"(rank={rank}, cols={cols})")
+#     constant_cols = [c for c in X.columns if X[c].nunique() <= 1]
 
-    constant_cols = [c for c in X.columns if X[c].nunique() <= 1]
+#     if constant_cols:
+#         logger.warning(f"Constant columns detected: {constant_cols}")
 
-    if constant_cols:
-        logger.warning(f"Constant columns detected: {constant_cols}")
+#     corr = X.corr().abs()
 
-    corr = X.corr().abs()
+#     high_corr = []
 
-    high_corr = []
+#     for i in range(len(corr.columns)):
+#         for j in range(i + 1, len(corr.columns)):
+#             if corr.iloc[i, j] > 0.999:
+#                 high_corr.append(
+#                     (
+#                         corr.columns[i],
+#                         corr.columns[j],
+#                         corr.iloc[i, j],
+#                     )
+#                 )
 
-    for i in range(len(corr.columns)):
-        for j in range(i + 1, len(corr.columns)):
-            if corr.iloc[i, j] > 0.999:
-                high_corr.append(
-                    (
-                        corr.columns[i],
-                        corr.columns[j],
-                        corr.iloc[i, j],
-                    )
-                )
+#     if high_corr:
+#         logger.warning(f"Highly correlated column pairs: {high_corr}")
 
-    if high_corr:
-        logger.warning(f"Highly correlated column pairs: {high_corr}")
+#     logger.info("=" * 60)
 
-    logger.info("=" * 60)
-
-    return {
-        "rank": rank,
-        "columns": cols,
-        "constant_cols": constant_cols,
-        "high_corr": high_corr,
-    }
+#     return {
+#         "rank": rank,
+#         "columns": cols,
+#         "constant_cols": constant_cols,
+#         "high_corr": high_corr,
+#     }
 
 
 @st.cache_resource(show_spinner="Training Gradient Boosting model…")
@@ -258,43 +343,77 @@ def train_model(df_hash: Any) -> Dict[str, Any]:  # type: ignore
     rf_auc = roc_auc_score(y_test, rf_pred)
     logger.info(f"RF Model - Accuracy: {rf_acc:.4f}, ROC-AUC: {rf_auc:.4f}")
 
-    # ── LOGISTIC REGRESSION ──
+    # NOTE: ── LOGISTIC REGRESSION ── # Fixing issues - Logistic Regression model training
     logger.info("Training Logistic Regression for comparison...")
 
     smote = SMOTE(**SMOTE_HYPERPARAMS)
-
     x_tr_sm, y_tr_sm = smote.fit_resample(x_train, y_train)  # type: ignore
-
-    logit_X = sm.add_constant(x_tr_sm.copy(), has_constant="add")
-
-    diag_info = diagnose_logit_matrix(logit_X)
-
     try:
-        logit = sm.Logit(y_tr_sm, logit_X).fit(disp=False, maxiter=500)
+        smote = SMOTE(**SMOTE_HYPERPARAMS)
 
-        test_X = sm.add_constant(x_test.copy(), has_constant="add")
+        x_tr_sm, y_tr_sm = smote.fit_resample(  # type: ignore
+            x_train,
+            y_train,
+        )
 
-        lp = logit.predict(test_X)
+        logit = LogisticRegression(
+            max_iter=5000,
+            random_state=42,
+            solver="lbfgs",
+        )
 
-        lp_bin = (lp > LOGIT_THRESHOLD).astype(int)
+        logit.fit(
+            x_tr_sm,
+            y_tr_sm,
+        )
 
-        lg_acc = accuracy_score(y_test, lp_bin)
+        lp_bin = logit.predict(x_test)
 
-        lg_auc = roc_auc_score(y_test, lp)
+        lp_prob = logit.predict_proba(x_test)[:, 1]
 
-        logger.info(f"Logit Model - Accuracy: {lg_acc:.4f}, ROC-AUC: {lg_auc:.4f}")
+        lg_acc = accuracy_score(
+            y_test,
+            lp_bin,
+        )
 
-    except LinAlgError:
-        logger.exception("Logistic regression failed with singular matrix")
+        lg_auc = roc_auc_score(
+            y_test,
+            lp_prob,
+        )
 
-        lg_acc = np.nan
-        lg_auc = np.nan
+        logger.info(f"Logit Model - Accuracy: {lg_acc:.4f}, " f"ROC-AUC: {lg_auc:.4f}")
 
     except Exception:
-        logger.exception("Unexpected logistic regression failure")
+        logger.exception("Logistic regression training failed")
 
-        lg_acc = np.nan
-        lg_auc = np.nan
+        lg_acc = None
+        lg_auc = None
+
+    # logit_X = sm.add_constant(x_tr_sm.copy(), has_constant="add")
+    # diag_info = diagnose_logit_matrix(logit_X)
+
+    # try:
+    #     logit = sm.Logit(y_tr_sm, logit_X).fit(disp=False, maxiter=500)
+    #     test_X = sm.add_constant(x_test.copy(), has_constant="add")
+
+    #     lp = logit.predict(test_X)
+    #     lp_bin = (lp > LOGIT_THRESHOLD).astype(int)
+    #     lg_acc = accuracy_score(y_test, lp_bin)
+    #     lg_auc = roc_auc_score(y_test, lp)
+
+    #     logger.info(f"Logit Model - Accuracy: {lg_acc:.4f}, ROC-AUC: {lg_auc:.4f}")
+
+    # except LinAlgError:
+    #     logger.exception("Logistic regression failed with singular matrix")
+
+    #     lg_acc = np.nan
+    #     lg_auc = np.nan
+
+    # except Exception:
+    #     logger.exception("Unexpected logistic regression failure")
+
+    #     lg_acc = np.nan
+    #     lg_auc = np.nan
 
     logger.info("Model training completed successfully")
     logger.info(f"Best model: Gradient Boosting (Acc: {acc:.4f}, AUC: {auc:.4f})")
@@ -313,10 +432,10 @@ def train_model(df_hash: Any) -> Dict[str, Any]:  # type: ignore
         "rf_auc": rf_auc,
         "lg_acc": lg_acc,
         "lg_auc": lg_auc,
-        "logit_rank": diag_info["rank"],
-        "logit_columns": diag_info["columns"],
-        "logit_constant_cols": diag_info["constant_cols"],
-        "logit_high_corr": diag_info["high_corr"],
+        # "logit_rank": diag_info["rank"],
+        # "logit_columns": diag_info["columns"],
+        # "logit_constant_cols": diag_info["constant_cols"],
+        # "logit_high_corr": diag_info["high_corr"],
     }
 
 

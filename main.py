@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """
-Smartphone Addiction Analysis — Streamlit Dashboard
+main.py
+
+- Application entrypoint for the Streamlit dashboard
 """
 
 import streamlit as st
@@ -14,25 +16,14 @@ warnings.filterwarnings("ignore")
 
 # ── Import configuration, constants, and utilities ────────────────────────────
 from config import setup_logging, setup_streamlit_page, MATPLOTLIB_CONFIG
-from constants import (
-    ACCENT,
-    PALETTE,
-    CUSTOM_CSS,
-    PAGES,
-    SIDEBAR_FOOTER,
-    DEFAULT_DAILY_SCREEN,
-    DEFAULT_SOCIAL_MEDIA,
-    DEFAULT_GAMING,
-    DEFAULT_WORK_STUDY,
-    DEFAULT_APP_OPENS,
-)
+from constants import PAGES, ACCENT, PALETTE, CUSTOM_CSS, SIDEBAR_FOOTER
 from utils import load_data, train_model, run_anova_analysis
 from sklearn.metrics import RocCurveDisplay
 
 # ── Setup application ──────────────────────────────────────────────────────────
 setup_streamlit_page()
 logger = setup_logging()
-plt.rcParams.update(MATPLOTLIB_CONFIG)
+plt.rcParams.update(MATPLOTLIB_CONFIG)  # type: ignore
 
 # ── Custom CSS ────────────────────────────────────────────────────────────────
 st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
@@ -628,15 +619,16 @@ elif page == "🤖 Model Report":
 
     st.markdown("### ROC Curve")
     fig, ax = plt.subplots(figsize=(6, 5))
-    RocCurveDisplay.from_estimator(
+    roc_disp = RocCurveDisplay.from_estimator(
         md["model"],
         md["x_test"],
         md["y_test"],
         ax=ax,
-        color=ACCENT,
-        lw=2.5,
         name="Gradient Boosting",
     )
+
+    roc_disp.line_.set_color(ACCENT)  # type: ignore
+    roc_disp.line_.set_linewidth(2.5)  # type: ignore
     ax.plot([0, 1], [0, 1], "--", color="#555", linewidth=1)
     ax.set_title("ROC Curve", color=ACCENT, fontweight="bold")
     ax.grid(True)

@@ -1,15 +1,36 @@
 """
-Settings and configuration for Smartphone Addiction Analysis Dashboard.
+config.py
 
-Centralizes all app-wide settings including logging, Streamlit page config,
-and matplotlib theme configuration.
+- Settings and configuration for Smartphone Addiction Analysis Dashboard.
+- Centralizes all app-wide settings.
 """
 
-import os
 import logging
+from os import environ
+
 import streamlit as st
-from datetime import datetime
 from pathlib import Path
+
+# NOTE: For LOCAL testing
+# from dotenv import load_dotenv
+# load_dotenv()
+
+# NOTE: For DEPLOYMENT
+import kagglehub
+
+from constants import KAGGLE_DATASET_ID
+
+KAGGLE_DATASET_ID = "jimarahman/smartphone-usage-and-addiction-analysis-dataset"
+
+
+def get_dataset_path() -> Path:
+    """Authenticate and download dataset (if needed)."""
+
+    environ["KAGGLE_USERNAME"] = st.secrets["KAGGLE_USERNAME"]
+    environ["KAGGLE_KEY"] = st.secrets["KAGGLE_KEY"]
+
+    return Path(kagglehub.dataset_download(KAGGLE_DATASET_ID))
+
 
 # ══════════════════════════════════════════════════════════════════════════════
 # LOGGING CONFIGURATION
@@ -17,47 +38,35 @@ from pathlib import Path
 
 
 def setup_logging() -> logging.Logger:
-    """Configure and return the application logger.
-
-    Returns:
-        logging.Logger: Configured logger instance
     """
-    LOG_DIR = "logs"
-    if not os.path.exists(LOG_DIR):
-        os.makedirs(LOG_DIR)
+    Configure and return the application logger.
 
-    log_filename = os.path.join(
-        LOG_DIR, f"addiction_app_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
-    )
+    Streamlit Community Cloud does not provide persistent local storage,
+    therefore logs are emitted to stdout/stderr and can be viewed from
+    the Streamlit Cloud logs panel.
+    """
 
-    # Configure root logger
     logger = logging.getLogger("addiction_analyzer")
-    logger.setLevel(logging.DEBUG)
 
-    # File handler
-    file_handler = logging.FileHandler(log_filename)
-    file_handler.setLevel(logging.DEBUG)
+    if logger.handlers:
+        return logger
 
-    # Console handler
+    logger.setLevel(logging.INFO)
+
     console_handler = logging.StreamHandler()
     console_handler.setLevel(logging.INFO)
 
-    # Formatter
     formatter = logging.Formatter(
         "[%(asctime)s] [%(name)s] [%(levelname)s] %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S",
     )
-    file_handler.setFormatter(formatter)
-    console_handler.setFormatter(formatter)
 
-    # Add handlers to logger
-    if not logger.handlers:
-        logger.addHandler(file_handler)
-        logger.addHandler(console_handler)
+    console_handler.setFormatter(formatter)
+    logger.addHandler(console_handler)
 
     logger.info("=" * 80)
     logger.info("Smartphone Addiction Analysis Dashboard Started")
-    logger.info(f"Log file: {log_filename}")
+    logger.info("Logging Mode: Console")
     logger.info("=" * 80)
 
     return logger
@@ -100,5 +109,6 @@ MATPLOTLIB_CONFIG = {
 # DATA DIRECTORIES
 # ══════════════════════════════════════════════════════════════════════════════
 
-DATA_DIR = Path("data")
-LOG_DIR = Path("logs")
+# NOTE: For LOCAL testing
+# DATA_DIR = Path("data")
+# LOG_DIR = Path("logs")
